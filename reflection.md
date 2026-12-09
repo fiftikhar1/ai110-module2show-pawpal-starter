@@ -56,14 +56,13 @@ One moment where I didnt accent the ai suggestion was when i was looking at ways
 ## 4. Testing and Verification
 
 **a. What you tested**
-
-- What behaviors did you test?
-- Why were these tests important?
+I tested sorting tasks by time and priority, filtering tasks by day/status/pet, flagging tasks that would conflict at the same time, and skipping tasks with invalid durations or ones that go past midnight or over available_minutes, alongside running python -m pytest, main.py, and clicking through app.py. Those tests mattered because they catch silent scheduling bugs like some tasks getting dropped or conflicting, recurring chores not carrying over, or the UI showing stale day info and too many scheduled items.
 
 **b. Confidence**
 
 - How confident are you that your scheduler works correctly?
 - What edge cases would you test next if you had more time?
+I feel pretty confident, liek a 3/5 that the core scheduling and helper logic works reliably for normal daily plans and common edge cases. With more time, would test trickier edge cases like multiday weekly rollover across month/year boundaries, partial duration overlaps when tasks have longer durations, deleting tasks while schedules are already generated, and heavier st.session_state interactions in Streamlit.
 
 ---
 
@@ -73,10 +72,13 @@ One moment where I didnt accent the ai suggestion was when i was looking at ways
 
 - What part of this project are you most satisfied with?
 
+I would say I most satisfied with how cleanly the core scheduling logic came together,and priority ordering, slot shifting, recurring tasks, and pytest coverage without overcomplicating the code or crashing on missing or overlapping times.
+
 **b. What you would improve**
 
-- If you had another iteration, what would you improve or redesign?
+If I had more time, I think I would completely start this project over, plan out my initial skeleton better. I would spend more time om making sure to organize the sorting between planning and conflicts. 
 
 **c. Key takeaway**
 
 - What is one important thing you learned about designing systems or working with AI on this project?
+I would say that one important thing I learned was that I needed to fully understand the exact output I needed for every input. I think breaking up the project into steps was extremely helpful because it allowed me to focus on one task at a time.
