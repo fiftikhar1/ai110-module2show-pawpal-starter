@@ -1,11 +1,18 @@
 # PawPal+ Project Reflection
 
 ## 1. System Design
+Core User Actions
+Create Owner and Pet Profiles: Enter the owner name, daily available minutes, and preferences, and add one or more pets with name, species, and age.Add and Manage Care Tasks: Add, edit, or remove care tasks (walks, feeding, meds, grooming) with duration, priority, preferred time, and frequency.
+Generate and Review a Daily Plan: Build a daily schedule that fits the time limit, avoids conflicts, and explains why tasks were scheduled or skipped.
 
 **a. Initial design**
 
 - Briefly describe your initial UML design.
 - What classes did you include, and what responsibilities did you assign to each?
+Owner: Holds owner info (name, available_minutes, preferences) and manages pets (add_pet(), remove_pet(), get_all_tasks()).
+Pet: Holds pet info (name, species, age) and manages tasks (add_task(), edit_task(), remove_task()).
+Task: Holds task info (title, duration_mins, priority, preferred_time, frequency, completed) and helper methods (mark_complete(), matches_day(), priority_rank()).
+Scheduler: Filters, sorts, and schedules tasks (filter_tasks_for_day(), sort_tasks(), resolve_conflicts(), generate_daily_plan()) and explains the plan (explain_plan()).
 
 **b. Design changes**
 
