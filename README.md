@@ -73,6 +73,21 @@ Plan notes:
 ## 🧪 Testing PawPal+
 
 ```bash
+
+=========================================== test session starts ===========================================
+platform win32 -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\Fatima\Documents\ai110-module2show-pawpal-starter
+plugins: anyio-4.15.1
+collected 18 items                                                                                         
+
+tests\test_pawpal.py .......                                                                         [ 38%]
+tests\test_pawpal_system.py ...........                                                              [100%]
+
+=========================================== 18 passed in 0.07s ============================================
+PS C:\Users\Fatima\Documents\ai110-module2show-pawpal-starter> 
+
+
+all of them passed, so I would say my confidence level is a 3/5 currently.
 # Run the full test suite:
 pytest
 
