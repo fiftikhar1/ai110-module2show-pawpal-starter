@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from pawpal_system import Owner, Pet, Scheduler, Task
 
 
@@ -34,6 +36,39 @@ def test_task_completion_priority_and_weekly_recurrence():
     assert make_task("Feed").matches_day("2026-12-09")
 
 
+def test_mark_complete_creates_next_daily_occurrence():
+    today = date.today()
+    task = make_task("Walk", frequency="daily")
+
+    task.mark_complete()
+
+    next_task = task.next_occurrence
+    assert task.completed is True
+    assert next_task is not None
+    assert next_task is not task
+    assert next_task.completed is False
+    assert next_task.title == task.title
+    assert next_task.due_date == today + timedelta(days=1)
+    assert next_task.due_date is not None
+    assert not next_task.matches_day(today.isoformat())
+    assert next_task.matches_day(next_task.due_date.isoformat())
+
+
+def test_mark_complete_creates_next_weekly_occurrence():
+    today = date.today()
+    weekday = today.strftime("%A")
+    task = make_task("Medication", frequency="weekly:" + weekday)
+
+    task.mark_complete()
+
+    next_task = task.next_occurrence
+    assert next_task is not None
+    assert next_task.completed is False
+    assert next_task.due_date == today + timedelta(days=7)
+    assert next_task.due_date is not None
+    assert next_task.matches_day(next_task.due_date.isoformat())
+
+
 def test_pet_edit_is_validated_and_missing_removal_is_safe():
     pet = Pet("Mochi", "cat", 3)
     task = make_task("Brush")
@@ -60,6 +95,29 @@ def test_owner_flattens_tasks_and_safely_removes_pets():
     assert owner.remove_pet("rex")
     assert [pet.name for pet in owner.pets] == ["Mochi"]
     assert Owner("Jordan", 0).get_all_tasks() == []
+
+
+def test_owner_filters_tasks_by_status_and_pet_name():
+    completed_task = make_task("Breakfast", completed=True)
+    incomplete_task = make_task("Walk")
+    other_pet_task = make_task("Medication")
+    owner = Owner(
+        "Jordan",
+        30,
+        pets=[
+            Pet("Mochi", "cat", 3, tasks=[completed_task, incomplete_task]),
+            Pet("Rex", "dog", 5, tasks=[other_pet_task]),
+        ],
+    )
+
+    assert owner.filter_tasks("completed") == [completed_task]
+    assert owner.filter_tasks("incomplete", "MOCHI") == [incomplete_task]
+    assert owner.filter_tasks("all", "rex") == [other_pet_task]
+    assert owner.filter_tasks() == [
+        completed_task,
+        incomplete_task,
+        other_pet_task,
+    ]
 
 
 def test_scheduler_resolves_conflicts_by_priority_and_tracks_budget():
@@ -132,3 +190,67 @@ def test_scheduler_uses_default_time_and_fallback_for_unknown_priority():
         ("Unknown", "09:05"),
     ]
     assert any("09:00 default" in note for note in plan["explanations"])
+
+
+def test_scheduler_sorts_by_time_and_places_invalid_values_last():
+    early = make_task("Early", preferred_time="08:15")
+    late = make_task("Late", preferred_time="17:45")
+    explicit_time = make_task("Explicit", preferred_time="12:00")
+    explicit_time.time = "09:30"
+    fallback_time = make_task("Fallback", preferred_time="10:30")
+    fallback_time.time = "invalid"
+    invalid = make_task("Invalid", preferred_time="25:00")
+    missing = make_task("Missing", preferred_time="")
+    none_time = make_task("None", preferred_time=None)
+    none_time.time = None
+    scheduler = Scheduler(Owner("Jordan", 30))
+
+    sorted_tasks = scheduler.sort_by_time(
+        [late, invalid, missing, none_time, fallback_time, explicit_time, early]
+    )
+
+    assert [task.title for task in sorted_tasks] == [
+        "Early",
+        "Explicit",
+        "Fallback",
+        "Late",
+        "Invalid",
+        "Missing",
+        "None",
+    ]
+
+
+def test_scheduler_detects_same_time_conflicts_and_reports_malformed_entries():
+    mochi_feed = make_task("Feed")
+    mochi_medicine = make_task("Medicine")
+    rex_walk = make_task("Walk")
+    owner = Owner(
+        "Jordan",
+        60,
+        pets=[
+            Pet("Mochi", "cat", 3, tasks=[mochi_feed, mochi_medicine]),
+            Pet("Rex", "dog", 5, tasks=[rex_walk]),
+        ],
+    )
+    scheduler = Scheduler(
+        owner,
+        scheduled_tasks=[
+            {"task": mochi_feed, "start_time": "08:00"},
+            {"task": mochi_medicine, "start_time": "08:00"},
+            {"task": rex_walk, "start_time": "08:00"},
+            {"task": rex_walk, "start_time": None},
+            "malformed entry",
+        ],
+    )
+
+    warnings = scheduler.detect_conflicts()
+
+    assert len(warnings) == 2
+    assert "08:00" in warnings[0]
+    assert "Mochi: Feed" in warnings[0]
+    assert "Mochi: Medicine" in warnings[0]
+    assert "Rex: Walk" in warnings[0]
+    assert "2 scheduled entries" in warnings[1]
+
+    plan = Scheduler(owner).generate_daily_plan("Wednesday")
+    assert plan["warnings"] == []

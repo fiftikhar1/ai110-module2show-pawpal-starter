@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Dict, List, Optional, Tuple
 
 
@@ -21,6 +22,14 @@ def _normalize_weekday(value: str) -> Optional[str]:
     if normalized in _WEEKDAYS.values():
         return normalized
     return _WEEKDAYS.get(normalized)
+
+
+def _parse_calendar_date(value: str) -> Optional[date]:
+    """Parse an ISO calendar date, returning None when value is not one."""
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError:
+        return None
 
 
 def _parse_clock_time(value: str) -> Optional[int]:
@@ -80,18 +89,64 @@ class Task:
     preferred_time: str
     frequency: str
     completed: bool
+    due_date: Optional[date] = field(default=None, init=False, repr=False, compare=False)
+    next_occurrence: Optional[Task] = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def mark_complete(self) -> None:
-        """Mark this task as completed."""
-        self.completed = True
+        """Mark complete and store the next daily or weekly occurrence."""
+        if self.completed:
+            return
 
-    def matches_day(self, day: str) -> bool:
-        """Return whether this task recurs on the given day."""
+        self.completed = True
+        self.next_occurrence = None
+
         recurrence = self.frequency.strip().casefold()
         if recurrence in {"daily", "every day", "everyday"}:
-            return bool(day.strip())
+            days_until_next = 1
+        elif recurrence == "weekly" or recurrence.startswith("weekly:"):
+            days_until_next = 7
+        else:
+            return
 
-        normalized_day = _normalize_weekday(day)
+        next_task = Task(
+            title=self.title,
+            duration_mins=self.duration_mins,
+            priority=self.priority,
+            preferred_time=self.preferred_time,
+            frequency=self.frequency,
+            completed=False,
+        )
+        next_task.due_date = date.today() + timedelta(days=days_until_next)
+        self.next_occurrence = next_task
+
+    def matches_day(self, day: str) -> bool:
+        """Check whether recurrence and due date make this task apply on day."""
+        if not day.strip():
+            return False
+
+        requested_date = _parse_calendar_date(day)
+        normalized_day = (
+            requested_date.strftime("%A").casefold()
+            if requested_date is not None
+            else _normalize_weekday(day)
+        )
+        if self.due_date is not None:
+            if requested_date is not None:
+                if requested_date < self.due_date:
+                    return False
+                if requested_date == self.due_date:
+                    return True
+            elif normalized_day == self.due_date.strftime("%A").casefold():
+                return True
+            else:
+                return False
+
+        recurrence = self.frequency.strip().casefold()
+        if recurrence in {"daily", "every day", "everyday"}:
+            return True
+
         if normalized_day is None:
             return False
 
@@ -205,6 +260,31 @@ class Owner:
         """Return all tasks across the owner's pets in pet/task order."""
         return [task for pet in self.pets for task in pet.tasks]
 
+    def filter_tasks(
+        self,
+        completion_status: str = "all",
+        pet_name: Optional[str] = None,
+    ) -> List[Task]:
+        """Filter this owner's tasks by completion status and optional pet name."""
+        normalized_status = completion_status.strip().casefold()
+        if normalized_status not in {"completed", "incomplete", "all"}:
+            raise ValueError(
+                "completion_status must be 'completed', 'incomplete', or 'all'."
+            )
+
+        normalized_pet_name = (
+            pet_name.strip().casefold() if pet_name is not None else None
+        )
+        return [
+            task
+            for pet in self.pets
+            if normalized_pet_name is None
+            or pet.name.strip().casefold() == normalized_pet_name
+            for task in pet.tasks
+            if normalized_status == "all"
+            or task.completed == (normalized_status == "completed")
+        ]
+
 
 class Scheduler:
     """Filter, prioritize, and place pet-care tasks into a daily plan."""
@@ -221,9 +301,10 @@ class Scheduler:
         self.scheduled_tasks = list(scheduled_tasks) if scheduled_tasks else []
         self.skipped_tasks = list(skipped_tasks) if skipped_tasks else []
         self.explanations = list(explanations) if explanations else []
+        self.warnings = self.detect_conflicts()
 
     def filter_tasks_for_day(self, tasks: List[Task], day: str) -> List[Task]:
-        """Return incomplete tasks that recur on day."""
+        """Filter out completed tasks and those not recurring on day."""
         return [
             task
             for task in tasks
@@ -231,7 +312,7 @@ class Scheduler:
         ]
 
     def sort_tasks(self, tasks: List[Task]) -> List[Task]:
-        """Sort by priority, duration, then valid preferred time."""
+        """Sort tasks by priority, duration, and preferred time."""
         def sort_key(task: Task) -> Tuple[int, int, int]:
             """Return the priority, duration, and preferred-time sort key."""
             duration = task.duration_mins
@@ -248,11 +329,72 @@ class Scheduler:
 
         return sorted(tasks, key=sort_key)
 
+    def sort_by_time(self, tasks: List[Task]) -> List[Task]:
+        """Sort by valid time or preferred time, placing invalid values last."""
+        def time_key(task: Task) -> Tuple[bool, int]:
+            """Return the sort key, grouping tasks without a valid time last."""
+            for value in (getattr(task, "time", None), task.preferred_time):
+                if isinstance(value, str):
+                    minutes = _parse_clock_time(value)
+                    if minutes is not None:
+                        return False, minutes
+            return True, 0
+
+        return sorted(tasks, key=lambda task: time_key(task))
+
+    def detect_conflicts(self) -> List[str]:
+        """Return warnings for duplicate scheduled start times and malformed entries."""
+        if not isinstance(self.scheduled_tasks, list):
+            return ["Unable to check conflicts: scheduled_tasks is not a list."]
+
+        pet_names_by_task_id = {
+            id(task): pet.name for pet in self.owner.pets for task in pet.tasks
+        }
+        tasks_by_start: Dict[int, List[str]] = {}
+        invalid_entries = 0
+
+        for entry in self.scheduled_tasks:
+            if not isinstance(entry, dict):
+                invalid_entries += 1
+                continue
+
+            task = entry.get("task")
+            start_time = entry.get("start_time")
+            start_minute = (
+                _parse_clock_time(start_time)
+                if isinstance(start_time, str)
+                else None
+            )
+            if not isinstance(task, Task) or start_minute is None:
+                invalid_entries += 1
+                continue
+
+            pet_name = pet_names_by_task_id.get(id(task), "Unknown pet")
+            label = "{}: {}".format(pet_name, task.title)
+            tasks_by_start.setdefault(start_minute, []).append(label)
+
+        warnings = [
+            "Warning: {} has multiple tasks scheduled at the same time: {}.".format(
+                _format_clock_time(start_minute), "; ".join(task_labels)
+            )
+            for start_minute, task_labels in sorted(tasks_by_start.items())
+            if len(task_labels) > 1
+        ]
+        if invalid_entries:
+            entry_word = "entry" if invalid_entries == 1 else "entries"
+            warnings.append(
+                "Could not check {} scheduled {} with missing or invalid task/time data.".format(
+                    invalid_entries, entry_word
+                )
+            )
+        return warnings
+
     def resolve_conflicts(self, tasks: List[Task]) -> List[Dict[str, object]]:
-        """Schedule tasks around conflicts and record tasks that cannot fit."""
+        """Schedule within the time budget, shifting conflicts and recording skips."""
         self.scheduled_tasks = []
         self.skipped_tasks = []
         self.explanations = []
+        self.warnings = []
 
         available = self.owner.available_minutes
         if not isinstance(available, int) or isinstance(available, bool):
@@ -337,7 +479,7 @@ class Scheduler:
         )
 
     def generate_daily_plan(self, day: str) -> Dict[str, object]:
-        """Build and return a structured plan for day, resetting prior state."""
+        """Build a daily plan, including any schedule conflict warnings."""
         self.scheduled_tasks = []
         self.skipped_tasks = []
         self.explanations = []
@@ -345,6 +487,7 @@ class Scheduler:
         tasks = self.owner.get_all_tasks()
         matching_tasks = self.filter_tasks_for_day(tasks, day)
         self.resolve_conflicts(self.sort_tasks(matching_tasks))
+        self.warnings = self.detect_conflicts()
 
         available = self.owner.available_minutes
         budget = (
@@ -360,12 +503,13 @@ class Scheduler:
             "scheduled_tasks": list(self.scheduled_tasks),
             "skipped_tasks": list(self.skipped_tasks),
             "explanations": list(self.explanations),
+            "warnings": list(self.warnings),
             "available_minutes": budget,
             "used_minutes": used_minutes,
         }
 
     def explain_plan(self) -> str:
-        """Return a readable summary of scheduled and skipped tasks."""
+        """Summarize scheduled and skipped tasks with warnings and explanations."""
         lines = ["PawPal+ daily plan"]
         if self.scheduled_tasks:
             lines.append("Scheduled tasks:")
@@ -393,6 +537,10 @@ class Scheduler:
                 lines.append("  {}: {}".format(title, entry["reason"]))
         else:
             lines.append("No tasks were skipped.")
+
+        if self.warnings:
+            lines.append("Warnings:")
+            lines.extend("  - " + warning for warning in self.warnings)
 
         if self.explanations:
             lines.append("Details:")

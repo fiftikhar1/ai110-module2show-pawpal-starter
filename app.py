@@ -88,6 +88,21 @@ with st.form("add_task_form"):
         "Duration (minutes)", min_value=1, max_value=240, value=20
     )
     priority = st.selectbox("Priority", ["low", "medium", "high"], index=2)
+    frequency_type = st.selectbox("Frequency", ["daily", "weekly"])
+    weekdays = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ]
+    weekly_day = st.selectbox(
+        "Weekly day",
+        weekdays,
+        index=weekdays.index(date.today().strftime("%A")),
+    )
     add_task_submitted = st.form_submit_button("Add Task")
 
 if add_task_submitted:
@@ -107,11 +122,35 @@ if add_task_submitted:
                 duration_mins=int(duration),
                 priority=priority,
                 preferred_time="09:00",
-                frequency="daily",
+                frequency=(
+                    "weekly:" + weekly_day
+                    if frequency_type == "weekly"
+                    else "daily"
+                ),
                 completed=False,
             )
         )
         st.session_state.daily_plan = None
+
+incomplete_tasks = [
+    (pet, task)
+    for pet in st.session_state.owner.pets
+    for task in pet.tasks
+    if not task.completed
+    and (task.due_date is None or task.due_date <= date.today())
+    and task.matches_day(date.today().isoformat())
+]
+if incomplete_tasks:
+    st.markdown("### Complete Task")
+    for pet, task in incomplete_tasks:
+        if st.button(
+            "Mark complete: {} - {}".format(pet.name, task.title),
+            key="complete_task_{}".format(id(task)),
+        ):
+            task.mark_complete()
+            if task.next_occurrence is not None:
+                pet.add_task(task.next_occurrence)
+            st.session_state.daily_plan = None
 
 if st.session_state.owner.pets:
     st.markdown("### Pets")
@@ -128,6 +167,9 @@ task_rows = [
         "Task": task.title,
         "Duration (minutes)": task.duration_mins,
         "Priority": task.priority,
+        "Frequency": task.frequency,
+        "Completed": task.completed,
+        "Due date": task.due_date.isoformat() if task.due_date else "Recurring",
     }
     for pet in st.session_state.owner.pets
     for task in pet.tasks
@@ -142,11 +184,14 @@ else:
 st.divider()
 
 st.subheader("Build Schedule")
-today = date.today().strftime("%A")
+today_date = date.today()
+today = today_date.strftime("%A")
 st.caption("Generate a schedule for today ({}) using your saved tasks.".format(today))
 
 if st.button("Generate schedule"):
-    st.session_state.daily_plan = st.session_state.scheduler.generate_daily_plan(today)
+    st.session_state.daily_plan = st.session_state.scheduler.generate_daily_plan(
+        today_date.isoformat()
+    )
 
 daily_plan = st.session_state.daily_plan
 if daily_plan is not None:
@@ -184,6 +229,12 @@ if daily_plan is not None:
                     entry["reason"],
                 )
             )
+
+    warnings = daily_plan.get("warnings", [])
+    if warnings:
+        st.markdown("#### Schedule warnings")
+        for warning in warnings:
+            st.warning(warning)
 
     if daily_plan["explanations"]:
         st.markdown("#### Plan notes")
