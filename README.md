@@ -53,6 +53,22 @@ Paste a sample of your app's CLI or Streamlit output here so a reader can see wh
 #   09:00 — Feeding (10 min) [priority: high]
 #   ...
 ```
+Today's Schedule - Wednesday
+============================================================
+  07:00-07:10 | Mochi: Breakfast | 10 min | priority: high
+  07:30-07:35 | Mochi: Medication | 5 min | priority: high
+  08:00-08:30 | Biscuit: Morning walk | 30 min | priority: high
+  08:30-08:40 | Biscuit: Training | 10 min | priority: medium
+
+Skipped tasks:
+  Biscuit: Grooming - Needs 20 minutes, but only 0 available minutes remain.
+
+Plan notes:
+  - Scheduled 'Medication' at 07:30 (preferred time was available).
+  - Scheduled 'Breakfast' at 07:00 (preferred time was available).
+  - Scheduled 'Morning walk' at 08:00 (preferred time was available).
+  - Scheduled 'Training' at 08:30 (preferred time conflicted; moved to the next free slot).
+  - Skipped 'Grooming': Needs 20 minutes, but only 0 available minutes remain.
 
 ## 🧪 Testing PawPal+
 
