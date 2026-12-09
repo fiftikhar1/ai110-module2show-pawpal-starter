@@ -16,8 +16,7 @@ Scheduler: Filters, sorts, and schedules tasks (filter_tasks_for_day(), sort_tas
 
 **b. Design changes**
 
-- Did your design change during implementation?
-- If yes, describe at least one change and why you made it.
+yeah a few things changed during implementation as edge cases came up. beyond the core classes from the initial UML (Owner, Pet, Task, and Scheduler), I added extra helpers like sort_by_time(), detect_conflicts() and automatic next-occurrence creation for daily and weekly tasks when marked complete. I also tightened up how edge cases and slot placement behave like defaulting missing or invalid preferred times to 09:00, shifting overlapping tasks to the next open slot instead of crashing, treating available_minutes as a total duration budget rather than a strict clock cutoff, and keeping sorting in both generate_daily_plan() and resolve_conflicts() for modular safety.
 
 ---
 
@@ -28,10 +27,14 @@ Scheduler: Filters, sorts, and schedules tasks (filter_tasks_for_day(), sort_tas
 - What constraints does your scheduler consider (for example: time, priority, preferences)?
 - How did you decide which constraints mattered most?
 
+First, the scheduler checks which tasks are still unfinished and apply to that day (filter_tasks_for_day and matches_day), covering daily tasks as well as weekly ones—including weekly:<Day> with Monday as the default. From there, it orders tasks by priority (high, medium, low, with unknown priorities pushed to the end), duration, and preferred time (falling back to 09:00 if missing or invalid). Then resolve_conflicts places each task in the next open slot that doesn't overlap something already booked or run past midnight, while making sure total task minutes stay within available_minutes. Putting urgent care first makes sure important stuff doesn't get pushed aside by smaller chores, and pairing non-overlapping slots with a total minute cap keeps the day realistic instead of overpacking it.
+
 **b. Tradeoffs**
 
 - Describe one tradeoff your scheduler makes.
 - Why is that tradeoff reasonable for this scenario?
+
+Right now, detect_conflicts only flags tasks that share the exact same start time with a warning while resolve_conflicts shifts clashes to the next free spot, and available_minutes works as a total duration budget instead of a hard clock cutoff. That makes a lot of sense for a pet-care app because bumping a task to the next open slot and giving a heads up is way more helpful than crashing or refusing to make a plan. Keeping conflict checks focused on matching start times and treating available_minutes as a total time budget also keeps the code simple, easy to test, and easy to follow.
 
 ---
 
@@ -41,12 +44,13 @@ Scheduler: Filters, sorts, and schedules tasks (filter_tasks_for_day(), sort_tas
 
 - How did you use AI tools during this project (for example: design brainstorming, debugging, refactoring)?
 - What kinds of prompts or questions were most helpful?
+I used ai to draft my initial tests, add docstrings, connect pawpal_system.py to app.py with st.session_state, and brainstorm scheduling improvements like sorting, filtering, recurring tasks, and conflict detection. The most helpful prompts were specific like asking for one feature or method at a time, specifying exact inputs and edge cases and asking to review readability and tradeoffs rather than requesting a huge rewrite all at once.
 
 **b. Judgment and verification**
 
 - Describe one moment where you did not accept an AI suggestion as-is.
 - How did you evaluate or verify what the AI suggested?
-
+One moment where I didnt accent the ai suggestion was when i was looking at ways to simplify or tighten the scheduling logic, I pushed back on overly clever or dense rewrites. I verified the suggestions by tracing the plan and testing thru streamlit to make sure it was what I wanted.
 ---
 
 ## 4. Testing and Verification
